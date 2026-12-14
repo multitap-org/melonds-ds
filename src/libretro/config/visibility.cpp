@@ -137,12 +137,17 @@ bool MelonDsDs::CoreOptionVisibility::Update() noexcept {
         updated = true;
     }
 
+    // Multitap: while the frontend lays the screens out itself, hide every screen layout option
+    bool oldLayoutOptionsHidden = LayoutOptionsHidden;
+    LayoutOptionsHidden = ViewsPresented;
     unsigned oldNumberOfShownScreenLayouts = NumberOfShownScreenLayouts;
     optional<unsigned> numberOfScreenLayouts = ParseIntegerInRange(get_variable(screen::NUMBER_OF_SCREEN_LAYOUTS), 1u, screen::MAX_SCREEN_LAYOUTS);
     NumberOfShownScreenLayouts = numberOfScreenLayouts ? *numberOfScreenLayouts : screen::MAX_SCREEN_LAYOUTS;
-    if (!VisibilityInitialized || NumberOfShownScreenLayouts != oldNumberOfShownScreenLayouts) {
+    if (!VisibilityInitialized || NumberOfShownScreenLayouts != oldNumberOfShownScreenLayouts || LayoutOptionsHidden != oldLayoutOptionsHidden) {
+        set_option_visible(screen::NUMBER_OF_SCREEN_LAYOUTS, !LayoutOptionsHidden);
+        set_option_visible(osd::CURRENT_LAYOUT, !LayoutOptionsHidden);
         for (unsigned i = 0; i < screen::MAX_SCREEN_LAYOUTS; ++i) {
-            set_option_visible(screen::SCREEN_LAYOUTS[i], i < NumberOfShownScreenLayouts);
+            set_option_visible(screen::SCREEN_LAYOUTS[i], !LayoutOptionsHidden && i < NumberOfShownScreenLayouts);
         }
         updated = true;
     }
@@ -160,9 +165,9 @@ bool MelonDsDs::CoreOptionVisibility::Update() noexcept {
         anyVerticalLayouts |= !parsedLayout || LayoutSupportsScreenGap(*parsedLayout);
         anySecondaryScaleLayouts |= !parsedLayout || LayoutSupportsSecondaryScreenScale(*parsedLayout);
     }
-    ShowHybridOptions = anyHybridLayouts;
-    ShowVerticalLayoutOptions = anyVerticalLayouts;
-    ShowSecondaryScaleOptions = anySecondaryScaleLayouts;
+    ShowHybridOptions = anyHybridLayouts && !LayoutOptionsHidden;
+    ShowVerticalLayoutOptions = anyVerticalLayouts && !LayoutOptionsHidden;
+    ShowSecondaryScaleOptions = anySecondaryScaleLayouts && !LayoutOptionsHidden;
 
     if (!VisibilityInitialized || ShowHybridOptions != oldShowHybridOptions) {
         set_option_visible(screen::HYBRID_SMALL_SCREEN, ShowHybridOptions);

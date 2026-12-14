@@ -113,6 +113,10 @@ namespace MelonDsDs {
         static constexpr auto REGEX_OPTIONS = std::regex_constants::ECMAScript | std::regex_constants::optimize;
         [[gnu::cold]] void ApplyConfig(const CoreConfig& config) noexcept;
 
+        /// Multitap: asks whether the frontend lays the DS screens out itself
+        /// (RETRO_ENVIRONMENT_GET_VIDEO_VIEWS_STATUS) and sends it the views map.
+        void UpdateVideoViews() noexcept;
+
         /// Tells the frontend about a change to our video output that \c SET_GEOMETRY can't express:
         /// a new maximum size (i.e. a new internal resolution),
         /// or a new OpenGL context (or no longer needing one).

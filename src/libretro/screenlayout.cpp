@@ -257,8 +257,9 @@ void MelonDsDs::ScreenLayoutData::Apply(const CoreConfig& config, const RenderSt
 #endif
     SetLayouts(config.ScreenLayouts());
     HybridSmallScreenLayout(config.SmallScreenLayout());
-    ScreenGap(config.ScreenGap());
-    secondaryScreenScale = config.SecondaryScreenScale();
+    // Multitap: no gap and no shrunken screen while the frontend lays the screens out itself
+    ScreenGap(_viewsPresented ? 0 : config.ScreenGap());
+    secondaryScreenScale = _viewsPresented ? 100 : config.SecondaryScreenScale();
     secondaryScreenScaleFactor = static_cast<float>(secondaryScreenScale) / 100.0f;
     HybridRatio(config.HybridRatio());
     Update();

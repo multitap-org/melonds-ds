@@ -414,7 +414,8 @@ retro::task::TaskSpec MelonDsDs::CoreState::OnScreenDisplayTask() noexcept {
                 // (kind of like a blinking "recording" light)
             }
 
-            if (Config.ShowCurrentLayout()) {
+            if (Config.ShowCurrentLayout() && !_screenLayout.ViewsPresented()) {
+                // Multitap: no layout to show while the frontend lays the screens out itself
                 fmt::format_to(
                     inserter,
                     "{}Layout {}/{}",
@@ -457,11 +458,13 @@ retro::task::TaskSpec MelonDsDs::CoreState::OnScreenDisplayTask() noexcept {
                 }
             }
 
+            // Multitap: nothing to show sends nothing (the size below counted the terminator)
+            bool anything = buf.size() > 0;
             // fmt::format_to does not append a null terminator
             buf.push_back('\0');
 
 
-            if (buf.size() > 0) {
+            if (anything) {
                 retro_message_ext message {
                     .msg = buf.data(),
                     .duration = 60,
