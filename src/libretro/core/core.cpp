@@ -42,6 +42,7 @@
 #if defined(HAVE_OPENGL) || defined(HAVE_OPENGLES)
 #include "../render/opengl.hpp"
 #endif
+#include "../video_views.hpp"
 
 using std::span;
 using namespace melonDS::DSi_NAND;
@@ -216,6 +217,7 @@ void MelonDsDs::CoreState::Run() noexcept {
 
     if (_renderState.Ready()) [[likely]] {
         // If the global state needed for rendering is ready...
+        UpdateVideoViews();
         _inputState.Update(Config, _screenLayout);
         _inputState.Apply(nds, _screenLayout, _micState, Config);
         // melonDS pulls microphone samples as it needs them
@@ -282,6 +284,55 @@ void MelonDsDs::CoreState::Run() noexcept {
         // No frames are running, so nothing is driving the Rumble Pak.
         _inputState.StopRumble();
     }
+}
+
+// Multitap: piccolo lays the DS screens out itself (each screen its own view),
+// so while it presents views we stack the screens with nothing in between
+// and tell it where each one is; any other frontend gets the player's layouts as before.
+void MelonDsDs::CoreState::UpdateVideoViews() noexcept {
+    unsigned status = 0;
+    if (!retro::environment(RETRO_ENVIRONMENT_GET_VIDEO_VIEWS_STATUS, &status)) {
+        status = 0;
+    }
+    bool presented = (status & RETRO_VIDEO_VIEWS_STATUS_PRESENTS) != 0;
+
+    if (presented != _screenLayout.ViewsPresented()) {
+        _screenLayout.SetViewsPresented(presented);
+        _screenLayout.Apply(Config, _renderState);
+        _screenLayout.SetDirty(); // So the geometry goes out below
+
+        _optionVisibility.ViewsPresented = presented;
+        UpdateOptionVisibility();
+
+        // The "next screen layout" hotkey does nothing while views are presented
+        retro::environment(RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS,
+            (void*)(presented ? MelonDsDs::input_descriptors_views : MelonDsDs::input_descriptors));
+
+        if (!presented) {
+            // Clear the map we sent
+            retro_video_views views {};
+            retro::environment(RETRO_ENVIRONMENT_SET_VIDEO_VIEWS, &views);
+        }
+    }
+
+    if (!presented) {
+        return;
+    }
+
+    // Top/Bottom, no gap, both screens at full size: the frame is two whole screens
+    unsigned scale = _screenLayout.Scale();
+    unsigned width = NDS_SCREEN_WIDTH * scale;
+    unsigned height = NDS_SCREEN_HEIGHT * scale;
+    retro_assert(_screenLayout.BufferSize() == glm::uvec2(width, height * 2));
+    const retro_video_view view[2] {
+        {0, 0, width, height, 0, RETRO_VIDEO_VIEW_EYE_NONE, 4.0f / 3.0f},
+        {0, height, width, height, 1, RETRO_VIDEO_VIEW_EYE_NONE, 4.0f / 3.0f},
+    };
+    retro_video_views views {};
+    views.views = view;
+    views.num_views = 2;
+    // Sent every frame, as libretro.h asks: it covers state loads and run-ahead
+    retro::environment(RETRO_ENVIRONMENT_SET_VIDEO_VIEWS, &views);
 }
 
 void MelonDsDs::CoreState::Reset() {

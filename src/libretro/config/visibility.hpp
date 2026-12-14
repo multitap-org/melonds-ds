@@ -22,6 +22,9 @@
 namespace MelonDsDs {
     struct CoreOptionVisibility {
         bool Update() noexcept;
+        /// Multitap: set while the frontend lays the screens out itself
+        /// (RETRO_VIDEO_VIEWS_STATUS_PRESENTS); the screen layout options do nothing then.
+        bool ViewsPresented = false;
         bool ShowMicButtonMode = true;
         bool ShowHomebrewSdOptions = true;
         bool ShowDsOptions = true;
@@ -55,6 +58,7 @@ namespace MelonDsDs {
 #endif
     private:
         bool VisibilityInitialized = false;
+        bool LayoutOptionsHidden = false;
     };
 }
 #endif // MELONDSDS_CONFIG_VISIBILITY_HPP

@@ -162,7 +162,11 @@ namespace MelonDsDs {
 
         unsigned LayoutIndex() const noexcept { return _layoutIndex; }
         unsigned NumberOfLayouts() const noexcept { return _numberOfLayouts; }
-        ScreenLayout Layout() const noexcept { return _layouts[_layoutIndex]; }
+        ScreenLayout Layout() const noexcept {
+            // Multitap: a frontend that presents views lays the screens out itself,
+            // so it gets them stacked, whatever layouts the player chose (see SetViewsPresented).
+            return _viewsPresented ? ScreenLayout::TopBottom : _layouts[_layoutIndex];
+        }
         void SetLayouts(const std::array<ScreenLayout, config::screen::MAX_SCREEN_LAYOUTS>& layouts, unsigned numberOfLayouts) noexcept {
             ScreenLayout oldLayout = Layout();
 
@@ -188,6 +192,8 @@ namespace MelonDsDs {
         }
 
         void NextLayout() noexcept {
+            if (_viewsPresented) return; // The frontend owns the layout
+
             ScreenLayout oldLayout = Layout();
             _layoutIndex = (_layoutIndex + 1) % _numberOfLayouts;
 
@@ -209,6 +215,15 @@ namespace MelonDsDs {
                 default:
                     return false;
             }
+        }
+
+        /// Multitap: whether the frontend presents the views of RETRO_ENVIRONMENT_SET_VIDEO_VIEWS.
+        /// While it does, the layout is Top/Bottom with no gap and both screens at full size,
+        /// so each view is one whole screen; \c Apply has to run again after a change.
+        bool ViewsPresented() const noexcept { return _viewsPresented; }
+        void SetViewsPresented(bool presented) noexcept {
+            if (presented != _viewsPresented) _dirty = true;
+            _viewsPresented = presented;
         }
 
         unsigned ScreenGap() const noexcept { return screenGap; }
@@ -274,6 +289,7 @@ namespace MelonDsDs {
         glm::mat3 GetHybridScreenMatrix(unsigned scale) const noexcept;
 
         bool _dirty;
+        bool _viewsPresented = false;
         unsigned resolutionScale;
         retro::ScreenOrientation orientation;
         std::array<glm::vec2, 12> transformedScreenPoints;
