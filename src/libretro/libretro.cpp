@@ -169,7 +169,9 @@ PUBLIC_SYMBOL unsigned retro_api_version(void) {
 }
 
 PUBLIC_SYMBOL void retro_get_system_info(struct retro_system_info *info) {
-    info->library_name = MELONDSDS_NAME;
+    // Its own name, so a frontend tells it from melonDS DS (its options,
+    // its cores list); the BIOS and save folders keep MELONDSDS_NAME.
+    info->library_name = "melonDS DS Link";
     info->block_extract = false;
     info->library_version = MELONDSDS_VERSION;
     info->need_fullpath = false;
