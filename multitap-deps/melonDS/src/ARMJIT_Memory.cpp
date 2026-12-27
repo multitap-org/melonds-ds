@@ -175,6 +175,12 @@ LONG ARMJIT_Memory::ExceptionHandler(EXCEPTION_POINTERS* exceptionInfo)
     {
         return EXCEPTION_CONTINUE_SEARCH;
     }
+    // Another copy of melonDS in this process (one per console, each with
+    // its own NDS::Current) may own the fault: let the next handler see it.
+    if (NDS::Current == nullptr)
+    {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
 
     u8* curArea = (u8*)(NDS::Current->CurCPU == 0 ? NDS::Current->JIT.Memory.FastMem9Start : NDS::Current->JIT.Memory.FastMem7Start);
     FaultDescription desc {};
@@ -195,6 +201,10 @@ LONG ARMJIT_Memory::ExceptionHandler(EXCEPTION_POINTERS* exceptionInfo)
 
 static struct sigaction OldSaSegv;
 static struct sigaction OldSaBus;
+// Our handler is in the process's chain. It stays there, passing faults on,
+// when another copy of melonDS installed its own after it: that copy calls
+// ours for the faults it doesn't own.
+static bool FaultHandlerInChain = false;
 
 void ARMJIT_Memory::SigsegvHandler(int sig, siginfo_t* info, void* rawContext)
 {
@@ -211,16 +221,23 @@ void ARMJIT_Memory::SigsegvHandler(int sig, siginfo_t* info, void* rawContext)
 
     ucontext_t* context = (ucontext_t*)rawContext;
 
-    FaultDescription desc {};
-    u8* curArea = (u8*)(NDS::Current->CurCPU == 0 ? NDS::Current->JIT.Memory.FastMem9Start : NDS::Current->JIT.Memory.FastMem7Start);
-
-    desc.EmulatedFaultAddr = (u8*)info->si_addr - curArea;
-    desc.FaultPC = (u8*)context->CONTEXT_PC;
-
-    if (FaultHandler(desc, *NDS::Current))
+    // No NDS on this thread: the fault belongs to another copy of melonDS in
+    // this process (one per console, each with its own NDS::Current, the
+    // last one loaded holding the signal), or to someone else. The handler
+    // installed before ours decides.
+    if (NDS::Current != nullptr)
     {
-        context->CONTEXT_PC = (u64)desc.FaultPC;
-        return;
+        FaultDescription desc {};
+        u8* curArea = (u8*)(NDS::Current->CurCPU == 0 ? NDS::Current->JIT.Memory.FastMem9Start : NDS::Current->JIT.Memory.FastMem7Start);
+
+        desc.EmulatedFaultAddr = (u8*)info->si_addr - curArea;
+        desc.FaultPC = (u8*)context->CONTEXT_PC;
+
+        if (FaultHandler(desc, *NDS::Current))
+        {
+            context->CONTEXT_PC = (u64)desc.FaultPC;
+            return;
+        }
     }
 
     struct sigaction* oldSa;
@@ -784,6 +801,12 @@ void ARMJIT_Memory::RegisterFaultHandler()
         Log(LogLevel::Error, "Could not load new Windows virtual memory functions, fast memory is disabled.\n");
     }
 #else
+    // Still in the chain from an earlier start of this copy: installing it
+    // again would make it its own predecessor.
+    if (FaultHandlerInChain)
+    {
+        return;
+    }
     struct sigaction sa;
     sa.sa_handler = nullptr;
     sa.sa_sigaction = &SigsegvHandler;
@@ -793,6 +816,7 @@ void ARMJIT_Memory::RegisterFaultHandler()
 #ifdef __APPLE__
     sigaction(SIGBUS, &sa, &OldSaBus);
 #endif
+    FaultHandlerInChain = true;
 #endif
 }
 
@@ -811,10 +835,22 @@ void ARMJIT_Memory::UnregisterFaultHandler()
         KernelBaseDll = nullptr;
     }
 #else
+    // Put the one before ours back only if ours is still the one installed.
+    // If another copy of melonDS installed its own after ours, it goes on to
+    // ours: restoring would take that copy's away, and leaving ours keeps
+    // the chain whole (it passes on every fault, with no NDS running here).
+    // The frontend keeps this library loaded while later copies run.
+    struct sigaction current;
+    sigaction(SIGSEGV, nullptr, &current);
+    if ((current.sa_flags & SA_SIGINFO) == 0 || current.sa_sigaction != &SigsegvHandler)
+    {
+        return;
+    }
     sigaction(SIGSEGV, &OldSaSegv, nullptr);
 #ifdef __APPLE__
     sigaction(SIGBUS, &OldSaBus, nullptr);
 #endif
+    FaultHandlerInChain = false;
 #endif
 }
 
