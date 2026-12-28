@@ -48,6 +48,13 @@ public:
     [[nodiscard]] uint64_t Length() const noexcept {
         return _data.size();
     };
+    // Multitap: the netpacket client it came from (0 for one sent here).
+    [[nodiscard]] uint16_t Sender() const noexcept {
+        return _sender;
+    };
+    void SetSender(uint16_t sender) noexcept {
+        _sender = sender;
+    };
 
     std::vector<uint8_t> ToBuf() const;
 private:
@@ -55,6 +62,7 @@ private:
     uint8_t _aid;
     Packet::Type _type;
     std::vector<uint8_t> _data;
+    uint16_t _sender = 0;
 };
 
 class MpState {
@@ -66,7 +74,20 @@ public:
     void SendPacket(const Packet &p) noexcept;
     std::optional<Packet> NextPacket() noexcept;
     std::optional<Packet> NextPacketBlock() noexcept;
+    // Multitap: replies wait in a queue of their own, so MP_RecvReplies
+    // takes only replies and the other packets stay for MP_RecvPacket, as
+    // melonDS's LocalMP keeps them.
+    std::optional<Packet> NextReplyBlock() noexcept;
+    // Multitap: the netpacket clients heard from since the session started,
+    // one bit each.
+    [[nodiscard]] uint32_t Peers() const noexcept {
+        return _peers;
+    };
 private:
+    std::optional<Packet> Next(std::queue<Packet> &queue) noexcept;
+    std::optional<Packet> NextBlock(std::queue<Packet> &queue) noexcept;
+    std::queue<Packet> receivedReplies;
+    uint32_t _peers = 0;
     bool _warnedHighLatency = false;
     int _timeoutCount = 0;
     retro_netpacket_send_t _sendFn;

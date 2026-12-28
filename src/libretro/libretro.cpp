@@ -389,14 +389,19 @@ int Platform::MP_RecvHostPacket(u8* data, u64 * timestamp, void*) {
     return DeconstructPacket(data, timestamp, o_p);
 }
 
+// Multitap: as melonDS's LocalMP::RecvReplies. A client not ready to answer
+// sends an empty reply (aid 0, Wifi.cpp) so the host doesn't wait for it:
+// it counts as that client's answer. The host stops waiting once every
+// client heard from answered, or every aid in aidmask did; before, it
+// waited RECV_TIMEOUT_MS for each empty reply.
 u16 Platform::MP_RecvReplies(u8* packets, u64 timestamp, u16 aidmask, void*) {
     if(!MelonDsDs::Core.MpActive()) {
         return 0;
     }
     u16 ret = 0;
-    int loops = 0;
-    while((ret & aidmask) != aidmask) {
-        std::optional<MelonDsDs::Packet> o_p = MelonDsDs::Core.MpNextPacketBlock();
+    uint32_t answered = 0;
+    for (;;) {
+        std::optional<MelonDsDs::Packet> o_p = MelonDsDs::Core.MpNextReplyBlock();
         if(!o_p.has_value()) {
             return ret;
         }
@@ -404,12 +409,16 @@ u16 Platform::MP_RecvReplies(u8* packets, u64 timestamp, u16 aidmask, void*) {
         if(p.Timestamp() < (timestamp - 32)) {
             continue;
         }
-        if(p.PacketType() != MelonDsDs::Packet::Type::Reply) {
-            continue;
+        if (p.Length() != 0 && p.Aid() != 0 && p.Aid() < 16) {
+            ret |= 1<<p.Aid();
+            memcpy(&packets[(p.Aid()-1)*1024], p.Data(), std::min(p.Length(), (uint64_t)1024));
         }
-        ret |= 1<<p.Aid();
-        memcpy(&packets[(p.Aid()-1)*1024], p.Data(), std::min(p.Length(), (uint64_t)1024));
-        loops++;
+        if (p.Sender() < 32) {
+            answered |= 1u << p.Sender();
+        }
+        uint32_t peers = MelonDsDs::Core.MpPeers();
+        if ((ret & aidmask) == aidmask || (peers != 0 && (answered & peers) == peers)) {
+            return ret;
+        }
     }
-    return ret;
 }

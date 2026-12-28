@@ -15,6 +15,7 @@
 */
 #include "mp.hpp"
 #include "environment.hpp"
+#include <chrono>
 #include <ctime>
 #include <libretro.h>
 #include <retro_assert.h>
@@ -95,6 +96,11 @@ bool MpState::IsReady() const noexcept {
 void MpState::SetSendFn(retro_netpacket_send_t sendFn) noexcept {
     if (sendFn != nullptr) {
         retro::set_warn_message("LAN Multiplayer will NOT work using VPNs or tunnels such as Hamachi!");
+    } else {
+        // Multitap: a new session starts afresh.
+        receivedPackets = {};
+        receivedReplies = {};
+        _peers = 0;
     }
     _sendFn = sendFn;
 }
@@ -110,37 +116,49 @@ void MpState::PacketReceived(const void *buf, size_t len, uint16_t client_id) no
         _hostId = client_id;
         //retro::debug("Host client id is {}", client_id);
     }
-    receivedPackets.push(std::move(p));
+    p.SetSender(client_id);
+    if (client_id < 32) {
+        _peers |= 1u << client_id;
+    }
+    if (p.PacketType() == Packet::Type::Reply) {
+        receivedReplies.push(std::move(p));
+    } else {
+        receivedPackets.push(std::move(p));
+    }
 }
 
-std::optional<Packet> MpState::NextPacket() noexcept {
+std::optional<Packet> MpState::Next(std::queue<Packet> &queue) noexcept {
     retro_assert(IsReady());
-    if(receivedPackets.empty()) {
+    if(queue.empty()) {
         _sendFn(RETRO_NETPACKET_FLUSH_HINT, NULL, 0, RETRO_NETPACKET_BROADCAST);
         _pollFn();
     }
-    if(receivedPackets.empty()) {
+    if(queue.empty()) {
         return std::nullopt;
     } else {
         _timeoutCount = 0;
-        Packet p = receivedPackets.front();
-        receivedPackets.pop();
+        Packet p = queue.front();
+        queue.pop();
         return p;
     }
 }
 
-std::optional<Packet> MpState::NextPacketBlock() noexcept {
+// Multitap: the timeout runs on a steady clock. std::clock() counts the CPU
+// time of every thread of the process, so with several consoles running it
+// ran out before RECV_TIMEOUT_MS of real time.
+std::optional<Packet> MpState::NextBlock(std::queue<Packet> &queue) noexcept {
     retro_assert(IsReady());
-    if (receivedPackets.empty()) {
-        for(std::clock_t start = std::clock(); std::clock() < (start + (RECV_TIMEOUT_MS * CLOCKS_PER_SEC / 1000));) {
+    if (queue.empty()) {
+        auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(RECV_TIMEOUT_MS);
+        while (std::chrono::steady_clock::now() < end) {
             _sendFn(RETRO_NETPACKET_FLUSH_HINT, NULL, 0, RETRO_NETPACKET_BROADCAST);
             _pollFn();
-            if(!receivedPackets.empty()) {
-                return NextPacket();
+            if(!queue.empty()) {
+                return Next(queue);
             }
         }
     } else {
-        return NextPacket();
+        return Next(queue);
     }
     _timeoutCount++;
     if (_timeoutCount >= SUCCESSIVE_TIMEOUTS_WARNING && !_warnedHighLatency) {
@@ -149,6 +167,18 @@ std::optional<Packet> MpState::NextPacketBlock() noexcept {
     }
     retro::debug("Timeout while waiting for packet");
     return std::nullopt;
+}
+
+std::optional<Packet> MpState::NextPacket() noexcept {
+    return Next(receivedPackets);
+}
+
+std::optional<Packet> MpState::NextPacketBlock() noexcept {
+    return NextBlock(receivedPackets);
+}
+
+std::optional<Packet> MpState::NextReplyBlock() noexcept {
+    return NextBlock(receivedReplies);
 }
 
 void MpState::SendPacket(const Packet &p) noexcept {

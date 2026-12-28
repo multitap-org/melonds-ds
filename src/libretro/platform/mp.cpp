@@ -81,6 +81,18 @@ std::optional<MelonDsDs::Packet> MelonDsDs::CoreState::MpNextPacketBlock() noexc
     return _mpState.NextPacketBlock();
 }
 
+std::optional<MelonDsDs::Packet> MelonDsDs::CoreState::MpNextReplyBlock() noexcept {
+    ZoneScopedN(TracyFunction);
+    if(!_mpState.IsReady()) {
+        return std::nullopt;
+    }
+    return _mpState.NextReplyBlock();
+}
+
+uint32_t MelonDsDs::CoreState::MpPeers() const noexcept {
+    return _mpState.Peers();
+}
+
 bool MelonDsDs::CoreState::MpActive() const noexcept {
     return _mpState.IsReady();
 }

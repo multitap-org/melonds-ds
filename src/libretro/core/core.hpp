@@ -96,6 +96,8 @@ namespace MelonDsDs {
         bool MpSendPacket(const Packet &p) noexcept;
         std::optional<Packet> MpNextPacket() noexcept;
         std::optional<Packet> MpNextPacketBlock() noexcept;
+        std::optional<Packet> MpNextReplyBlock() noexcept;
+        uint32_t MpPeers() const noexcept;
         bool MpActive() const noexcept;
 
         void WriteNdsSave(std::span<const std::byte> savedata, uint32_t writeoffset, uint32_t writelen) noexcept;
